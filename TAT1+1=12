@@ -1,0 +1,371 @@
+!pip install reportlab Flask
+import os
+from flask import Flask, render_template_string, send_from_directory
+from datetime import datetime
+
+app = Flask(__name__)
+
+# إعدادات المسارات - بروتوكول 1121
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPORT_DIR = os.path.join(BASE_DIR, "archive/reports")
+LOGO_FILENAME = 'sovereign_logo.png'
+
+# --- واجهة HTML المتقدمة ---
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>نظام عرض التقارير | 1121</title>
+    <style>
+        body { background-color: #050a05; color: #d4af37; font-family: 'Courier New', monospace; margin: 0; padding: 20px; }
+        .header { border-bottom: 2px solid #d4af37; padding-bottom: 20px; margin-bottom: 30px; text-align: center; }
+        .logo { max-width: 200px; filter: drop-shadow(0 0 10px #d4af37); }
+        .report-box { 
+            background: rgba(20, 40, 20, 0.8); 
+            border: 1px solid #d4af37; 
+            padding: 20px; 
+            border-radius: 10px; 
+            max-width: 900px; 
+            margin: 20px auto;
+            text-align: right;
+            white-space: pre-wrap; /* للحفاظ على تنسيق النص */
+        }
+        .meta { color: #00ff00; font-size: 0.9em; margin-bottom: 10px; }
+        .footer { font-size: 0.8em; margin-top: 50px; opacity: 0.6; text-align: center; }
+        .btn { 
+            background: #d4af37; color: black; padding: 10px 20px; 
+            text-decoration: none; border-radius: 5px; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <img src="/logo" alt="المخطط الملكي" class="logo">
+        <h1>منصة عرض التقارير السيادية</h1>
+        <p>المنطق الأساسي: 1 + 1 = 12</p>
+    </div>
+
+    <div class="container">
+        {% if latest_report %}
+            <div class="report-box">
+                <div class="meta">تم استخراج التقرير في: {{ report_time }}</div>
+                <hr style="border: 0.5px solid #d4af37;">
+                {{ report_content }}
+            </div>
+        {% else %}
+            <div class="report-box" style="text-align: center;">
+                <p>انتظار البيانات... لم يتم توليد تقرير سيادي بعد.</p>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="footer">
+        1121.SovereignNet.io | جميع الحقوق محفوظة للمخطط الملكي
+    </div>
+</body>
+</html>
+"""
+
+def get_latest_report():
+    """وظيفة للبحث عن أحدث تقرير في مجلد الأرشيف"""
+    if not os.path.exists(REPORT_DIR):
+        return None, None, None
+    
+    files = [f for f in os.listdir(REPORT_DIR) if f.endswith('.log')]
+    if not files:
+        return None, None, None
+    
+    # اختيار أحدث ملف بناءً على وقت التعديل
+    latest_file = max([os.path.join(REPORT_DIR, f) for f in files], key=os.path.getmtime)
+    
+    with open(latest_file, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    report_time = datetime.fromtimestamp(os.path.getmtime(latest_file)).strftime("%Y-%m-%d %H:%M:%S")
+    return content, report_time, os.path.basename(latest_file)
+
+@app.route('/')
+def index():
+    content, report_time, filename = get_latest_report()
+    return render_template_string(HTML_TEMPLATE, 
+                                   latest_report=filename, 
+                                   report_content=content, 
+                                   report_time=report_time)
+
+@app.route('/logo')
+def get_logo():
+    return send_from_directory(BASE_DIR, LOGO_FILENAME)
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8080)
+import os
+from flask import Flask, render_template_string, send_from_directory, send_file
+from datetime import datetime
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+app = Flask(__name__)
+
+# إعدادات المسارات
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPORT_DIR = os.path.join(BASE_DIR, "archive/reports")
+PDF_DIR = os.path.join(BASE_DIR, "archive/pdf_vault")
+LOGO_FILENAME = 'sovereign_logo.png'
+
+if not os.path.exists(PDF_DIR): os.makedirs(PDF_DIR)
+
+# --- وظيفة تحويل النص إلى PDF سيادي ---
+def create_pdf(report_content, filename):
+    pdf_path = os.path.join(PDF_DIR, filename.replace('.log', '.pdf'))
+    c = canvas.Canvas(pdf_path, pagesize=A4)
+    width, height = A4
+    
+    # تنسيق الصفحة
+    c.setStrokeColorRGB(0.83, 0.68, 0.21) # لون ذهبي للحدود
+    c.rect(10, 10, width-20, height-20, stroke=1, fill=0)
+    
+    # العنوان
+    c.setFont("Helvetica-Bold", 16)
+    c.drawCentredString(width/2, height - 50, "SOVEREIGN REPORT 1121")
+    
+    # المحتوى (ملاحظة: المكتبة الأساسية تدعم الإنجليزية بشكل أفضل، للغة العربية نحتاج خطوطاً مدمجة)
+    c.setFont("Helvetica", 12)
+    text_object = c.beginText(40, height - 100)
+    for line in report_content.split('\n'):
+        text_object.textLine(line)
+    c.drawText(text_object)
+    
+    c.setFont("Helvetica-Oblique", 10)
+    c.drawCentredString(width/2, 30, "Logic: 1 + 1 = 12 | SovereignNet.io")
+    
+    c.save()
+    return pdf_path
+
+# --- واجهة HTML المحدثة بزر التحميل ---
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>نظام السيادة | PDF</title>
+    <style>
+        body { background-color: #050a05; color: #d4af37; font-family: sans-serif; text-align: center; padding: 20px; }
+        .report-box { background: #0a1f0a; border: 1px dashed #d4af37; padding: 20px; margin: 20px auto; max-width: 800px; text-align: left; }
+        .download-btn { 
+            background: #d4af37; color: black; padding: 15px 30px; 
+            text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block; margin-top: 20px;
+        }
+        .download-btn:hover { background: #fff; }
+    </style>
+</head>
+<body>
+    <img src="/logo" style="max-width: 150px;">
+    <h1>مركز التقارير الملكية</h1>
+    <div class="report-box">
+        <pre>{{ report_content }}</pre>
+    </div>
+    {% if filename %}
+    <a href="/download/{{ filename }}" class="download-btn">تحميل التقرير بصيغة PDF الكاملة</a>
+    {% endif %}
+</body>
+</html>
+"""
+
+@app.route('/')
+def index():
+    # استدعاء آخر تقرير (نفس الوظيفة السابقة)
+    files = [f for f in os.listdir(REPORT_DIR) if f.endswith('.log')]
+    if not files: return render_template_string(HTML_TEMPLATE, report_content="لا توجد بيانات")
+    
+    latest_file = max([os.path.join(REPORT_DIR, f) for f in files], key=os.path.getmtime)
+    with open(latest_file, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    return render_template_string(HTML_TEMPLATE, report_content=content, filename=os.path.basename(latest_file))
+
+@app.route('/download/<filename>')
+def download(filename):
+    file_path = os.path.join(REPORT_DIR, filename)
+    with open(file_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    pdf_path = create_pdf(content, filename)
+    return send_file(pdf_path, as_attachment=True)
+
+@app.route('/logo')
+def get_logo(): return send_from_directory(BASE_DIR, LOGO_FILENAME)
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8080)
+import smtplib
+import os
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.base import MIMEBase
+from email import encoders
+from datetime import datetime
+
+# --- إعدادات السيادة (قم بتعديلها مرة واحدة) ---
+EMAIL_SENDER = "your_email@gmail.com"  # بريدك الإلكتروني
+EMAIL_PASSWORD = "your_app_password"   # كلمة سر التطبيقات (App Password)
+EMAIL_RECEIVER = "receiver_email@gmail.com" # البريد المستلم
+
+# مسارات النظام
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPORT_DIR = os.path.join(BASE_DIR, "archive/reports")
+
+def send_sovereign_email():
+    # 1. البحث عن أحدث تقرير
+    files = [f for f in os.listdir(REPORT_DIR) if f.endswith('.log')]
+    if not files:
+        print("لا توجد تقارير للارسال.")
+        return
+    
+    latest_file = max([os.path.join(REPORT_DIR, f) for f in files], key=os.path.getmtime)
+    report_name = os.path.basename(latest_file)
+
+    # 2. إعداد الرسالة
+    msg = MIMEMultipart()
+    msg['From'] = EMAIL_SENDER
+    msg['To'] = EMAIL_RECEIVER
+    msg['Subject'] = f"تقرير السيادة اليومي 1121 | {datetime.now().strftime('%Y-%m-%d')}"
+
+    body = f"""
+تم توليد تقرير جديد من منبر المخطط الملكي.
+المنطق: 1 + 1 = 12
+الحالة: آمن وموثق.
+المرفقات: نسخة السجل اليومي.
+    """
+    msg.attach(MIMEText(body, 'plain'))
+
+    # 3. إرفاق ملف التقرير
+    try:
+        with open(latest_file, "rb") as attachment:
+            part = MIMEBase('application', 'octet-stream')
+            part.set_payload(attachment.read())
+            encoders.encode_base64(part)
+            part.add_header('Content-Disposition', f"attachment; filename= {report_name}")
+            msg.attach(part)
+
+        # 4. فتح قناة الإرسال (Gmail SMTP)
+        server = smtplib.SMTP('smtp.gmail.com', 587)
+        server.starttls()
+        server.login(EMAIL_SENDER, EMAIL_PASSWORD)
+        text = msg.as_string()
+        server.sendmail(EMAIL_SENDER, EMAIL_RECEIVER, text)
+        server.quit()
+        
+        print(f"تم الربط والإرسال بنجاح للتقرير: {report_name}")
+
+    except Exception as e:
+        print(f"فشل في الربط: {e}")
+
+if __name__ == "__main__":
+    send_sovereign_email()
+import os
+from flask import Flask, render_template_string, send_from_directory
+from datetime import datetime
+
+# إعدادات المسارات - بروتوكول 1121
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# تأكد من وضع صورة الشعار في نفس المجلد وتسميتها 'sovereign_logo.png'
+LOGO_FILENAME = 'sovereign_logo.png' 
+
+app = Flask(__name__)
+
+# --- واجهة HTML المدمجة داخل الشفرة ---
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>SOVEREIGN_1121 | المنبر المفتوح</title>
+    <style>
+        body {
+            background-color: #0b1a0b; /* أخضر غامق جداً يناسب الشعار */
+            color: #d4af37; /* ذهبي */
+            font-family: 'Arial', sans-serif;
+            text-align: center;
+            margin-top: 50px;
+        }
+        .container {
+            width: 80%;
+            margin: auto;
+            border: 2px solid #d4af37;
+            padding: 20px;
+            border-radius: 15px;
+            background-color: rgba(0, 0, 0, 0.5); /* خلفية سوداء شفافة */
+        }
+        .logo {
+            max-width: 300px;
+            height: auto;
+            margin-bottom: 20px;
+        }
+        h1 {
+            border-bottom: 1px solid #d4af37;
+            padding-bottom: 10px;
+        }
+        .status {
+            color: #00ff00; /* أخضر نيون للحالة نشطة */
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <img src="/logo" alt="المخطط الملكي - سيادة" class="logo">
+        
+        <h1>منبر المخطط الملكي (Sovereign_1121)</h1>
+        <p>التاريخ الحالي: {{ current_time }}</p>
+        
+        <div class="container_status">
+            <h3>حالة النظام: <span class="status">نشط - SECURE</span></h3>
+            <p>المنطق الأساسي: **1 + 1 = 12**</p>
+        </div>
+        
+        <p>المجال: 1121.SovereignNet.io</p>
+    </div>
+</body>
+</html>
+"""
+
+# --- المسارات (Routes) ---
+
+@app.route('/')
+def dashboard():
+    # الحصول على الوقت الحالي للتقرير
+    current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return render_template_string(HTML_TEMPLATE, current_time=current_time)
+
+@app.route('/logo')
+def get_logo():
+    # مسار لتقديم صورة الشعار
+    if os.path.exists(os.path.join(BASE_DIR, LOGO_FILENAME)):
+        return send_from_directory(BASE_DIR, LOGO_FILENAME)
+    else:
+        return "Logo not found", 404
+
+# --- تشغيل المحرك ---
+if __name__ == '__main__':
+    # تشغيل السيرفر على المنفذ 8080 المربوط بالـ Tunnel
+    print(f"جاري تشغيل واجهة التحكم على المنفذ 8080...")
+    print(f"تأكد من وجود ملف الشعار '{LOGO_FILENAME}' في المجلد: {BASE_DIR}")
+    app.run(host='0.0.0.0', port=8080, debug=False)
+import kagglehub
+
+handle = '<KAGGLE_USERNAME>/<DATASET_SLUG>'
+local_dataset_dir = 'path/to/local/dataset/dir'
+
+# Create a new dataset
+kagglehub.dataset_upload(handle, local_dataset_dir)
+
+# You can then create a new version of this dataset and include version notes.
+kagglehub.dataset_upload(handle, local_dataset_dir, version_notes='improved data')
+
+# You can also specify a list of patterns for files/dirs to ignore.
+# These patterns are combined with 'kagglehub.datasets.DEFAULT_IGNORE_PATTERNS'
+# to determine which files and directories to exclude. 
+# To ignore entire directories, include a trailing slash (/) in the pattern.
+kagglehub.dataset_upload(handle, local_dataset_dir, ignore_patterns=["original/", "*.tmp"])
